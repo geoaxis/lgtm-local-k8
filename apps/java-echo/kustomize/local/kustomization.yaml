@@ -1,0 +1,18 @@
+# This overlay is consumed by Skaffold (renderer: helm + kustomize) and, optionally,
+# by Flux for GitOps delivery. The base manifests come from `helm template ../../helm/java-echo`,
+# rendered upstream of this overlay by skaffold/flux.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: apps
+patches:
+  - target:
+      kind: Deployment
+      name: java-echo
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+configMapGenerator:
+  - name: java-echo-overrides
+    literals:
+      - LOGGING_LEVEL_ROOT=DEBUG

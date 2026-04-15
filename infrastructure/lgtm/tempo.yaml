@@ -1,0 +1,44 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tempo
+  namespace: observability
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: tempo
+      version: "1.x"
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+        namespace: flux-system
+  values:
+    # Single-binary tempo (chart name "tempo", not "tempo-distributed").
+    tempo:
+      reportingEnabled: false
+      retention: 24h
+      storage:
+        trace:
+          backend: local
+          local:
+            path: /var/tempo/traces
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: 0.0.0.0:4317
+            http:
+              endpoint: 0.0.0.0:4318
+      metricsGenerator:
+        enabled: false
+      resources:
+        requests:
+          cpu: 50m
+          memory: 150Mi
+        limits:
+          memory: 300Mi
+    persistence:
+      enabled: false
+    service:
+      type: ClusterIP

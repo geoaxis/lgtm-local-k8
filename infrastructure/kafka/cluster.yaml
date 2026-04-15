@@ -1,0 +1,93 @@
+# Applied by bootstrap.sh AFTER the Strimzi operator installs its CRDs.
+# Intentionally not included in kustomization.yaml — the Kafka/KafkaNodePool
+# types don't exist until the operator is running.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-metrics
+  namespace: kafka
+data:
+  # JmxPrometheusExporter rule set — picks up the broker/controller/JVM MBeans
+  # that Strimzi's Grafana dashboards (and our OTel pipeline) care about.
+  kafka-metrics-config.yml: |
+    lowercaseOutputName: true
+    rules:
+      - pattern: "kafka.server<type=(.+), name=(.+)PerSec\\w*, topic=(.+)><>Count"
+        name: kafka_server_$1_$2_total
+        type: COUNTER
+        labels:
+          topic: "$3"
+      - pattern: "kafka.server<type=(.+), name=(.+)PerSec\\w*><>Count"
+        name: kafka_server_$1_$2_total
+        type: COUNTER
+      - pattern: "kafka.server<type=(.+), name=(.+)><>Value"
+        name: kafka_server_$1_$2
+        type: GAUGE
+      - pattern: "kafka.controller<type=(.+), name=(.+)><>(Count|Value)"
+        name: kafka_controller_$1_$2
+        type: GAUGE
+      - pattern: "kafka.network<type=(.+), name=(.+)PerSec\\w*><>Count"
+        name: kafka_network_$1_$2_total
+        type: COUNTER
+      - pattern: "kafka.network<type=(.+), name=(.+)><>Value"
+        name: kafka_network_$1_$2
+        type: GAUGE
+      - pattern: "java.lang<type=(.+), name=(.+)><>(HeapMemoryUsage|NonHeapMemoryUsage)_(\\w+)"
+        name: jvm_$1_$2_$3_$4
+        type: GAUGE
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: combined
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  replicas: 1
+  roles:
+    - controller
+    - broker
+  storage:
+    type: ephemeral
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 768Mi
+  jvmOptions:
+    "-Xms": "384m"
+    "-Xmx": "384m"
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: kafka
+  namespace: kafka
+  annotations:
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: 4.2.0
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      auto.create.topics.enable: "true"
+      num.partitions: 1
+      default.replication.factor: 1
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+    # Exposes tcp-prometheus (9404) on each broker pod → scraped by OTel collector.
+    metricsConfig:
+      type: jmxPrometheusExporter
+      valueFrom:
+        configMapKeyRef:
+          name: kafka-metrics
+          key: kafka-metrics-config.yml

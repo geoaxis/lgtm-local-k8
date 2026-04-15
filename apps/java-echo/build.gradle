@@ -1,0 +1,62 @@
+plugins {
+    id 'java'
+    alias(libs.plugins.spring.boot)
+    alias(libs.plugins.protobuf)
+}
+
+group = 'com.example'
+version = '0.1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(libs.versions.jdk.get() as int)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation platform(libs.spring.boot.bom)
+    implementation platform(libs.spring.grpc.bom)
+
+    implementation libs.spring.boot.starter.web
+    implementation libs.spring.boot.starter.actuator
+    implementation libs.spring.kafka
+    implementation libs.spring.boot.kafka
+    implementation libs.spring.grpc.server.starter
+    implementation libs.micrometer.registry.prometheus
+
+    implementation libs.grpc.stub
+    implementation libs.grpc.protobuf
+
+    testImplementation libs.spring.boot.starter.test
+}
+
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:4.33.4"
+    }
+    plugins {
+        grpc {
+            artifact = "io.grpc:protoc-gen-grpc-java:1.77.1"
+        }
+    }
+    generateProtoTasks {
+        all()*.plugins { grpc {} }
+    }
+}
+
+// Spring Boot's bootBuildImage uses Paketo buildpacks → builds straight into the
+// local Docker daemon. Docker Desktop's k8s shares that daemon, so no push needed.
+// Liberica is selected explicitly via BP_JVM_VENDOR=bellsoft (Liberica supports
+// CRaC, NIK for native images, and class-data sharing optimizations out of the box).
+tasks.named('bootBuildImage') {
+    imageName = 'java-echo:latest'
+    environment = [
+        'BP_JVM_VERSION'            : libs.versions.jdk.get(),
+        'BP_JVM_VENDOR'             : 'bellsoft',
+        'BPE_SPRING_PROFILES_ACTIVE': 'k8s',
+    ]
+}

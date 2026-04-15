@@ -1,0 +1,6 @@
+apiVersion: v2
+name: java-echo
+description: Minimal Spring Boot demo wiring HTTP + gRPC + Kafka, instrumented with the OpenTelemetry Java agent.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

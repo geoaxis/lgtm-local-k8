@@ -1,0 +1,31 @@
+# For local-only dev, infrastructure/ is applied directly by tools/bootstrap.sh
+# via `kubectl apply -k infrastructure/`. Flux's helm-controller reconciles the
+# HelmRelease objects — that is the active "Flux" surface here.
+#
+# When you push this repo to a remote, swap to full GitOps by uncommenting
+# the GitRepository + Kustomization below and removing the kubectl apply step.
+#
+# ---
+# apiVersion: source.toolkit.fluxcd.io/v1
+# kind: GitRepository
+# metadata:
+#   name: lgtm-local
+#   namespace: flux-system
+# spec:
+#   interval: 1m
+#   url: https://github.com/<you>/lgtm-local-k8
+#   ref:
+#     branch: main
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: infrastructure
+#   namespace: flux-system
+# spec:
+#   interval: 2m
+#   sourceRef:
+#     kind: GitRepository
+#     name: lgtm-local
+#   path: ./infrastructure
+#   prune: true

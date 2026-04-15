@@ -1,0 +1,50 @@
+apiVersion: skaffold/v4beta11
+kind: Config
+metadata:
+  name: java-echo
+build:
+  local:
+    push: false
+    useBuildkit: false
+  artifacts:
+    - image: java-echo
+      custom:
+        buildCommand: .\gradlew.bat bootBuildImage --imageName=%IMAGE%
+        dependencies:
+          paths:
+            - "src/**"
+            - "build.gradle"
+            - "settings.gradle"
+            - "gradle/libs.versions.toml"
+manifests:
+  helm:
+    releases:
+      - name: java-echo
+        chartPath: helm/java-echo
+        namespace: apps
+        createNamespace: true
+        setValueTemplates:
+          image.tag: "{{.IMAGE_TAG}}"
+  # Layer the local overlay on top of the helm-rendered output.
+  kustomize:
+    paths:
+      - kustomize/local
+deploy:
+  kubectl:
+    defaultNamespace: apps
+portForward:
+  - resourceType: service
+    resourceName: java-echo
+    namespace: apps
+    port: 8080
+    localPort: 8080
+  - resourceType: service
+    resourceName: java-echo
+    namespace: apps
+    port: 9090
+    localPort: 9090
+  - resourceType: service
+    resourceName: grafana
+    namespace: observability
+    port: 80
+    localPort: 3000

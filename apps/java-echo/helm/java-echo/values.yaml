@@ -1,0 +1,40 @@
+image:
+  repository: java-echo
+  tag: local
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  http:
+    port: 8080
+  grpc:
+    port: 9090
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 768Mi
+  limits:
+    memory: 1Gi
+
+env:
+  KAFKA_BOOTSTRAP: kafka-kafka-bootstrap.kafka:9092
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector-opentelemetry-collector.observability:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_SERVICE_NAME: java-echo
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "true"
+  # Adds trace_id / span_id to MDC so logback layout can render them.
+  OTEL_INSTRUMENTATION_LOGBACK_MDC_ENABLED: "true"
+
+otelAgent:
+  # Init container copies the agent JAR into a shared volume; main container picks it up via JAVA_TOOL_OPTIONS.
+  # Image is published by the OTel operator team (the instrumentation repo path 404s on ghcr).
+  # 2.26.1 is the first stream that works cleanly under JDK 25 + Spring Boot 4's LaunchedClassLoader —
+  # 2.8.0 hit InaccessibleObjectException at premain and later NoClassDefFoundError on GrpcSingletons.
+  image: ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.26.1
+  jarPath: /otel-auto-instrumentation/javaagent.jar

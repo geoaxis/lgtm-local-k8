@@ -1,0 +1,111 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: grafana
+      version: "8.x"
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+        namespace: flux-system
+  values:
+    adminUser: admin
+    adminPassword: admin
+    persistence:
+      enabled: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 120Mi
+      limits:
+        memory: 256Mi
+    service:
+      type: ClusterIP
+    sidecar:
+      dashboards:
+        enabled: true
+        label: grafana_dashboard
+        searchNamespace: ALL
+        provider:
+          allowUiUpdates: true
+      datasources:
+        enabled: true
+        label: grafana_datasource
+        searchNamespace: ALL
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Prometheus
+            type: prometheus
+            uid: prometheus
+            access: proxy
+            url: http://prometheus-server.observability
+            isDefault: true
+          - name: Loki
+            type: loki
+            uid: loki
+            access: proxy
+            url: http://loki.observability:3100
+            jsonData:
+              derivedFields:
+                - name: TraceID
+                  matcherRegex: 'trace_id=(\w+)'
+                  url: '$${__value.raw}'
+                  datasourceUid: tempo
+          - name: Tempo
+            type: tempo
+            uid: tempo
+            access: proxy
+            # Tempo's HTTP API (tempo-query) is 3200. 3100 is Loki — keeping
+            # the wrong port produced "Bad Gateway" errors in Grafana's
+            # datasource proxy.
+            url: http://tempo.observability:3200
+            jsonData:
+              tracesToLogsV2:
+                datasourceUid: loki
+                spanStartTimeShift: -1h
+                spanEndTimeShift: 1h
+                tags: [{ key: 'service.name', value: 'service_name' }]
+                filterByTraceID: true
+              tracesToMetrics:
+                datasourceUid: prometheus
+                tags: [{ key: 'service.name', value: 'service' }]
+              serviceMap:
+                datasourceUid: prometheus
+              nodeGraph:
+                enabled: true
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - name: default
+            orgId: 1
+            folder: ""
+            type: file
+            disableDeletion: false
+            editable: true
+            options:
+              path: /var/lib/grafana/dashboards/default
+    dashboards:
+      default:
+        # Spring Boot 3 (Micrometer / Actuator) — grafana.com ID 19004
+        spring-boot:
+          gnetId: 19004
+          revision: 5
+          datasource: Prometheus
+        # OpenTelemetry Collector internals — grafana.com ID 15983
+        otel-collector:
+          gnetId: 15983
+          revision: 9
+          datasource: Prometheus
+        # Kafka exporter overview — grafana.com ID 7589
+        kafka:
+          gnetId: 7589
+          revision: 5
+          datasource: Prometheus

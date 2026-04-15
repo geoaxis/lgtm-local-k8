@@ -1,0 +1,7 @@
+# This kustomization is only used once you switch to GitOps mode (see
+# infrastructure.yaml). Until then, tools/bootstrap.sh applies infrastructure/
+# directly with kubectl.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: []
+  # - infrastructure.yaml

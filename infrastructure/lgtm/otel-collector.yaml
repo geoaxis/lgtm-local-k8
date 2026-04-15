@@ -1,0 +1,144 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: otel-collector
+  namespace: observability
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: opentelemetry-collector
+      version: "0.x"
+      sourceRef:
+        kind: HelmRepository
+        name: open-telemetry
+        namespace: flux-system
+  values:
+    mode: deployment
+    image:
+      repository: otel/opentelemetry-collector-contrib
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 100Mi
+      limits:
+        memory: 200Mi
+    presets:
+      logsCollection:
+        enabled: false
+      kubernetesAttributes:
+        enabled: true
+    ports:
+      otlp:
+        enabled: true
+      otlp-http:
+        enabled: true
+      metrics:
+        enabled: true
+      # Prometheus-format export of metrics that flow through the pipeline.
+      prom-exporter:
+        enabled: true
+        containerPort: 8889
+        servicePort: 8889
+        protocol: TCP
+    config:
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: 0.0.0.0:4317
+            http:
+              endpoint: 0.0.0.0:4318
+        prometheus:
+          config:
+            scrape_configs:
+              - job_name: collector-self
+                scrape_interval: 30s
+                static_configs:
+                  - targets: ["${env:MY_POD_IP}:8888"]
+              # Strimzi broker pods expose JMX metrics on the tcp-prometheus
+              # container port (9404). Discover via the pod role and keep only
+              # pods labelled by the Strimzi cluster operator.
+              - job_name: kafka-strimzi
+                scrape_interval: 30s
+                kubernetes_sd_configs:
+                  - role: pod
+                    namespaces:
+                      names: [kafka]
+                relabel_configs:
+                  - source_labels: [__meta_kubernetes_pod_label_strimzi_io_cluster]
+                    regex: kafka
+                    action: keep
+                  - source_labels: [__meta_kubernetes_pod_container_port_name]
+                    regex: tcp-prometheus
+                    action: keep
+                  - source_labels: [__meta_kubernetes_pod_name]
+                    target_label: pod
+                  - source_labels: [__meta_kubernetes_namespace]
+                    target_label: namespace
+      processors:
+        memory_limiter:
+          check_interval: 5s
+          limit_mib: 160
+          spike_limit_mib: 32
+        batch:
+          send_batch_size: 1024
+          timeout: 5s
+        resource:
+          attributes:
+            - key: deployment.environment
+              value: local
+              action: upsert
+      exporters:
+        otlp/tempo:
+          endpoint: tempo.observability:4317
+          tls:
+            insecure: true
+        otlphttp/loki:
+          endpoint: http://loki.observability:3100/otlp
+        prometheus:
+          endpoint: 0.0.0.0:8889
+          resource_to_telemetry_conversion:
+            enabled: true
+        debug:
+          verbosity: basic
+      connectors:
+        # Fans spans out into traces_service_graph_* metrics — Grafana's Tempo
+        # datasource Service Graph tab queries these directly.
+        servicegraph:
+          latency_histogram_buckets: [1ms, 5ms, 10ms, 50ms, 100ms, 250ms, 500ms, 1s, 5s]
+          store:
+            ttl: 2m
+        # RED metrics (traces_spanmetrics_calls_total / duration_*), used by
+        # the Tempo datasource "Span Metrics" panels.
+        spanmetrics:
+          namespace: traces_spanmetrics
+          histogram:
+            explicit:
+              buckets: [2ms, 10ms, 50ms, 100ms, 250ms, 500ms, 1s, 5s]
+      extensions:
+        health_check:
+          endpoint: 0.0.0.0:13133
+        zpages:
+          endpoint: 0.0.0.0:55679
+      service:
+        extensions: [health_check, zpages]
+        telemetry:
+          metrics:
+            address: 0.0.0.0:8888
+        pipelines:
+          traces:
+            receivers: [otlp]
+            processors: [memory_limiter, resource, batch]
+            # Traces are stored AND forked into servicegraph/spanmetrics
+            # connectors whose metric output joins the metrics pipeline.
+            exporters: [otlp/tempo, servicegraph, spanmetrics]
+          metrics:
+            receivers: [otlp, prometheus, servicegraph, spanmetrics]
+            processors: [memory_limiter, resource, batch]
+            exporters: [prometheus]
+          logs:
+            receivers: [otlp]
+            processors: [memory_limiter, resource, batch]
+            exporters: [otlphttp/loki]
